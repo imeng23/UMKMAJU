@@ -1,0 +1,163 @@
+const $ = (s, e = document) => e.querySelector(s);
+const rp = n => (n < 0 ? '-' : '') + 'Rp' + Math.abs(n).toLocaleString('id-ID');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const PAGES = [['dashboard', 'Dashboard'], ['transaksi', 'Transaksi'], ['jurnal', 'Jurnal Umum'], ['laporan', 'Laporan'], ['grafik', 'Grafik ESG'], ['poin', 'Poin Reward'], ['edukasi', 'Edukasi'], ['profil', 'Profil']];
+const REK = [['Plastik ramah lingkungan', 'Ganti kemasan plastik sekali pakai dengan bahan ramah lingkungan.'], ['Evaluasi upah pekerja', 'Tinjau kesesuaian upah pekerja dengan ketentuan yang berlaku.'], ['Perbaiki pencatatan keuangan', 'Catat pemasukan dan pengeluaran secara rutin dan terpisah dari kas pribadi.'], ['Hemat listrik', 'Kurangi pemakaian listrik tanpa mengganggu operasional usaha.']];
+const VIDEO_TUTORIAL = ''; // isi URL video embed (mis. YouTube embed) bila sudah ada
+const KAT = n => n >= 85 ? 'Outstanding' : n >= 65 ? 'Excellent' : n >= 45 ? 'Good' : n >= 25 ? 'Partial' : 'Poor';
+const bl = ym => BLN[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
+
+let tok = localStorage.getItem('tok'), page = tok ? 'dashboard' : 'landing', bulan = new Date().toISOString().slice(0, 7), tab = 'laba', etab = 'edukasi';
+const api = async (p, m = 'GET', b) => {
+  const r = await fetch('/api' + p, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: b ? JSON.stringify(b) : undefined });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) { if (r.status === 401 && tok) logout(); throw new Error(d?.msg || d?.message || d?.error_description || 'Terjadi kesalahan') }
+  return d;
+};
+const logout = () => { tok = null; localStorage.removeItem('tok'); page = 'landing'; render() };
+const monthSel = () => `<select class="noprint" data-act="bulan" style="width:auto">${Array.from({ length: 12 }, (_, i) => { const d = new Date(); d.setMonth(d.getMonth() - i, 1); const v = d.toISOString().slice(0, 7); return `<option value="${v}" ${v === bulan ? 'selected' : ''}>${bl(v)}</option>` }).join('')}</select>`;
+
+// ---- logika akuntansi sederhana ----
+const akun = (t) => t.jenis === 'Pemasukan' ? (t.kategori === 'Penjualan' ? 'Pendapatan penjualan' : 'Pendapatan ' + t.kategori.toLowerCase()) : (['Perlengkapan'].includes(t.kategori) ? 'Perlengkapan' : 'Beban ' + t.kategori.toLowerCase());
+const jurnal = trx => trx.flatMap(t => { const a = akun(t), j = t.jumlah, d = t.tanggal.slice(8).replace(/^0/, '') + ' ' + SHORT[+t.tanggal.slice(5, 7) - 1];
+  return t.jenis === 'Pemasukan' ? [{ d, a: 'Kas', k: t.keterangan, db: j }, { a, kr: j, in: 1 }] : [{ d, a, k: t.keterangan, db: j }, { a: 'Kas', kr: j, in: 1 }] });
+const hitung = trx => { const sm = f => trx.filter(f).reduce((x, t) => x + +t.jumlah, 0); const masuk = sm(t => t.jenis === 'Pemasukan'), keluar = sm(t => t.jenis === 'Pengeluaran');
+  const beban = {}; trx.filter(t => t.jenis === 'Pengeluaran').forEach(t => beban[akun(t)] = (beban[akun(t)] || 0) + +t.jumlah); return { masuk, keluar, laba: masuk - keluar, beban } };
+
+// ---- tampilan ----
+async function render() {
+  $('#top').innerHTML = '<b class="logo">UMKMAJU</b>' + (tok ? PAGES.map(([k, t]) => `<button class="nav ${k === page ? 'on' : ''}" data-act="go" data-p="${k}">${t}</button>`).join('') + '<span class="sp"></span><button class="btn out" data-act="logout">Keluar</button>'
+    : '<span class="sp"></span><button class="btn out" data-act="go" data-p="auth">Masuk</button><button class="btn" data-act="go" data-p="auth">Daftar</button>');
+  $('#app').innerHTML = '<p class="muted">Memuat…</p>';
+  try { $('#app').innerHTML = await V[tok ? page : (page === 'auth' ? 'auth' : 'landing')]() } catch (e) { $('#app').innerHTML = `<div class="alert">${esc(e.message)}</div>` }
+}
+const chart = esg => `<div class="bars">${esg.slice(-6).map(e => `<div class="bar"><b>${e.nilai}</b><i class="${e.nilai < 45 ? 'low' : ''}" style="height:${e.nilai * 1.6}px"></i><span>${SHORT[+e.periode.slice(5, 7) - 1]}</span></div>`).join('')}</div>`;
+const news = a => a.map(x => `<p><span class="tag">${esc(x.jenis)}</span><br><b>${esc(x.judul)}</b><br><small class="muted">${esc(x.tanggal)} · ${esc(x.ringkasan)}</small></p>`).join('');
+const fitur = [['Input transaksi dan laporan otomatis', 'Catat transaksi sebulan, jurnal umum dan laporan keuangan dibuat otomatis.'], ['Grafik ESG bulanan', 'Pantau nilai ESG tiap akhir bulan dan bandingkan dengan bulan sebelumnya.'], ['Poin reward ESG', 'Nilai ESG yang baik menghasilkan poin untuk voucher belanja atau uang tunai.'], ['Pusat edukasi dan informasi', 'Video tutorial, panduan pembukuan dan pajak, serta berita UMKM terbaru.']];
+
+const V = {
+  landing: async () => `<section class="hero"><div><h1>Catat keuangan usaha, pantau ESG, dapatkan poin reward</h1><p class="muted">Web untuk UMKM yang membuat laporan keuangan dari transaksi Anda dan mengubah nilai ESG yang baik menjadi manfaat ekonomi</p><button class="btn" data-act="go" data-p="auth">Daftar</button> <button class="btn out" data-act="go" data-p="auth">Masuk</button></div>
+    <div class="card"><p class="muted">Contoh tampilan, nilai ESG akhir bulan</p><h2 class="big">62<small>/100</small> <span class="tag">Good</span></h2><p>Poin bulan ini: <b>50 poin</b> (Rp50.000)</p></div></section>
+    <h2>Fitur utama</h2><div class="grid4">${fitur.map(f => `<div class="card"><h3>${f[0]}</h3><p class="muted">${f[1]}</p></div>`).join('')}</div>`,
+  auth: async () => `<div class="auth"><h1 style="text-align:center">Masuk atau buat akun UMKM</h1><p class="muted" style="text-align:center">Satu akun untuk satu usaha.</p><div id="msg"></div><div class="two">
+    <form class="card" data-form="login"><h2>Masuk</h2><label>Email</label><input name="email" type="email" placeholder="nama@email.com" required><label>Kata Sandi</label><input name="password" type="password" placeholder="Masukkan kata sandi" required><p><a href="#" data-act="lupa">Lupa kata sandi?</a></p><button class="btn" style="width:100%">Masuk</button></form>
+    <form class="card" data-form="register"><h2>Daftar</h2><label>Nama usaha</label><input name="nama_usaha" placeholder="Nama UMKM Anda" required><label>Email</label><input name="email" type="email" placeholder="nama@email.com" required><label>Kata Sandi</label><input name="password" type="password" minlength="8" placeholder="Minimal 8 karakter" required><br><br><button class="btn" style="width:100%">Buat akun</button><p class="muted"><small>Setelah mendaftar, Anda akan diperkenalkan dengan video tutorial penggunaan web</small></p></form></div></div>`,
+
+  dashboard: async () => {
+    const [esg, pt, art, trx] = await Promise.all([api('/esg'), api('/points'), api('/articles'), api('/transactions?bulan=' + bulan)]);
+    const last = esg.at(-1), prev = esg.at(-2);
+    if (!last) return `<h1>Selamat datang di ESG UMKM</h1><p class="muted">Akun Anda sudah dibuat dan datanya masih kosong. Ikuti tiga langkah berikut untuk memulai</p>
+      <div class="ok card"><div class="video" style="width:240px">▶</div><div style="flex:1"><span class="tag">Video Pengantar</span><h2>Tonton tutorial penggunaan web</h2><p class="muted">Pelajari cara mencatat transaksi dan membaca laporan. Video ini tetap bisa dibuka kapan saja lewat menu Edukasi.</p><button class="btn" data-act="video">Tonton sekarang</button></div></div>
+      <div class="grid3"><div class="card"><h3>1 Tonton tutorial</h3><p class="muted">Kenali fitur web dalam beberapa menit.</p><button class="btn" data-act="video">Mulai tutorial</button></div><div class="card"><h3>2 Input transaksi pertama</h3><p class="muted">Catat pemasukan dan pengeluaran usaha bulan ini.</p><button class="btn out" data-act="go" data-p="transaksi">Tambah transaksi</button></div><div class="card"><h3>3 Buat jurnal dan laporan</h3><p class="muted">Jurnal umum dan laporan keuangan dibuat otomatis dari transaksi Anda.</p><button class="btn out" data-act="go" data-p="laporan">Lihat laporan</button></div></div>
+      <div class="grid3"><div class="card"><p class="muted">Nilai ESG</p><div class="val">-</div><small class="muted">Belum ada nilai. Nilai pertama muncul di akhir bulan.</small></div><div class="card"><p class="muted">Saldo poin reward</p><div class="val">${pt.saldo}</div><small class="muted">Poin didapat mulai dari nilai kategori Good (45).</small></div><div class="card"><p class="muted">Transaksi bulan ini</p><div class="val">${trx.length}</div><small class="muted">${trx.length ? 'Transaksi tercatat.' : 'Belum ada transaksi yang dicatat.'}</small></div></div>
+      <div class="two"><div class="card"><h3>Grafik ESG bulanan</h3><p class="muted">Grafik perbandingan nilai antarbulan akan tampil setelah nilai ESG pertama Anda terbit.</p></div><div class="card"><h3>Informasi terbaru</h3>${news(art)}</div></div>`;
+    const low = last.nilai < 45, diff = prev ? last.nilai - prev.nilai : 0, lbl = bl(last.periode.slice(0, 7));
+    return `<h1>Dashboard</h1><p class="muted">Ringkasan ESG usaha Anda per akhir ${lbl}.</p>
+      ${low ? `<div class="alert"><b>Nilai ESG ${prev ? `turun dari ${prev.nilai} menjadi ${last.nilai}` : 'berada di bawah standar'}.</b><br>Nilai di bawah standar minimal Good (45). Poin bulan ini tidak diperoleh.</div>` : ''}
+      <div class="grid3"><div class="card"><p class="muted">Nilai ESG ${BLN[+last.periode.slice(5, 7) - 1]}</p><div class="val">${last.nilai}/100</div><span class="tag ${last.kategori}">${last.kategori}</span></div>
+      <div class="card"><p class="muted">Saldo poin reward</p><div class="val">${pt.saldo}</div><small>Setara ${rp(pt.saldo * 1000)}</small></div>
+      <div class="card"><p class="muted">Perubahan dari bulan lalu</p><div class="val" style="color:${diff < 0 ? 'var(--rt)' : 'var(--d)'}">${diff > 0 ? '+' : ''}${diff}</div>${prev ? `<small>${BLN[+prev.periode.slice(5, 7) - 1]}: ${prev.nilai} (${prev.kategori})</small>` : ''}</div></div>
+      <div class="two"><div class="card"><h3>Tren nilai ESG</h3>${chart(esg)}<p><a href="#" data-act="go" data-p="grafik">Lihat grafik lengkap</a></p></div>
+      <div class="card"><h3>Saran Perbaikan ${low ? '<span class="tag out">Nilai di bawah 45</span>' : ''}</h3>${low ? `<ul>${REK.map(r => `<li>${r[0]}</li>`).join('')}</ul>` : '<p class="muted">Pertahankan nilai ESG Anda.</p>'}</div></div>
+      <div class="grid3"><div class="card"><h3>Poin reward</h3><p class="muted">Tukar poin jadi voucher belanja atau cairkan akhir tahun.</p><button class="btn" data-act="go" data-p="poin">Tukar poin</button></div><div class="card"><h3>Edukasi</h3><p class="muted">Video tutorial, pencatatan keuangan, dan perpajakan UMKM.</p><button class="btn out" data-act="go" data-p="edukasi">Buka edukasi</button></div><div class="card"><h3>Informasi terbaru</h3>${news(art.slice(0, 2))}</div></div>`;
+  },
+
+  transaksi: async () => {
+    const trx = await api('/transactions?bulan=' + bulan), h = hitung(trx), today = new Date().toISOString().slice(0, 10);
+    return `<div style="display:flex;justify-content:space-between;align-items:center"><div><h1>Input Transaksi Manual</h1><p class="muted">Catat transaksi selama satu bulan. Jurnal umum dan laporan keuangan dibuat otomatis.</p></div>${monthSel()}</div><div id="msg"></div>
+    <div class="two" style="grid-template-columns:1fr 2fr"><form class="card" data-form="trx"><h3>Tambah Transaksi</h3><label>Tanggal</label><input type="date" name="tanggal" value="${bulan === today.slice(0, 7) ? today : bulan + '-01'}" required>
+      <label>Jenis</label><select name="jenis"><option>Pemasukan</option><option>Pengeluaran</option></select><label>Kategori</label><input name="kategori" list="kat" value="Penjualan" required><datalist id="kat"><option>Penjualan<option>Gaji<option>Perlengkapan<option>Listrik<option>Lainnya</datalist>
+      <label>Keterangan</label><input name="keterangan" placeholder="Penjualan tunai"><label>Jumlah (Rp)</label><input type="number" name="jumlah" min="1" required><br><br><button class="btn" style="width:100%">Simpan Transaksi</button></form>
+      <div class="card"><h3>Daftar transaksi ${BLN[+bulan.slice(5) - 1]}</h3><table><tr><th>Tanggal</th><th>Keterangan</th><th>Kategori</th><th>Jenis</th><th class="r">Jumlah</th><th></th></tr>
+      ${trx.map(t => `<tr><td>${+t.tanggal.slice(8)} ${SHORT[+t.tanggal.slice(5, 7) - 1]}</td><td>${esc(t.keterangan)}</td><td>${esc(t.kategori)}</td><td><span class="tag ${t.jenis === 'Pengeluaran' ? 'out' : ''}">${t.jenis}</span></td><td class="r"><b>${rp(t.jumlah)}</b></td><td><button class="btn out sm" data-act="del" data-id="${t.id}" aria-label="Hapus">×</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">Belum ada transaksi bulan ini.</td></tr>'}</table></div></div>
+    <div class="grid3"><div class="card"><p class="muted">Total pemasukan</p><div class="val">${rp(h.masuk)}</div></div><div class="card"><p class="muted">Total pengeluaran</p><div class="val">${rp(h.keluar)}</div></div><div class="card"><p class="muted">Selisih bulan ini</p><div class="val">${rp(h.laba)}</div></div></div>
+    <div class="ok"><div><b>Semua transaksi bulan ini sudah dicatat?</b><br>Jurnal umum dan laporan keuangan ${BLN[+bulan.slice(5) - 1]} akan dibuat dari ${trx.length} transaksi di atas.</div><button class="btn" data-act="go" data-p="jurnal">Buat jurnal</button></div>`;
+  },
+
+  jurnal: async () => {
+    const trx = await api('/transactions?bulan=' + bulan), rows = jurnal(trx);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h1>Jurnal Umum</h1><p class="muted">Dibuat otomatis dari ${trx.length} transaksi ${bl(bulan)}.</p></div><div class="noprint">${monthSel()} <button class="btn out" data-act="csv">Unduh Excel</button> <button class="btn out" data-act="print">Unduh PDF</button></div></div>
+    <div class="card"><table><tr><th>Tanggal</th><th>Akun</th><th>Keterangan</th><th class="r">Debit</th><th class="r">Kredit</th></tr>${rows.map(r => `<tr><td>${r.d || ''}</td><td class="${r.in ? 'ind' : ''}">${esc(r.a)}</td><td>${esc(r.k || '')}</td><td class="r">${r.db ? rp(r.db) : ''}</td><td class="r">${r.kr ? rp(r.kr) : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada transaksi.</td></tr>'}</table></div>
+    <div class="ok noprint"><div><b>Jurnal umum sudah dibuat</b><br>Lanjutkan untuk melihat laporan keuangan usaha.</div><button class="btn" data-act="go" data-p="laporan">Buat laporan</button></div>`;
+  },
+
+  laporan: async () => {
+    const trx = await api('/transactions?bulan=' + bulan), h = hitung(trx), B = Object.entries(h.beban);
+    const row = (a, v, b) => `<tr><td>${b ? '<b>' + a + '</b>' : a}</td><td class="r">${b ? '<b>' + v + '</b>' : v}</td></tr>`;
+    const T = { laba: `<h3>Laporan laba rugi</h3><table>${row('Pendapatan', rp(h.masuk))}${B.map(([a, v]) => row(a, `(${rp(v)})`)).join('')}${row('Total beban', `(${rp(h.keluar)})`, 1)}${row('Laba bersih', rp(h.laba), 1)}</table>`,
+      posisi: `<h3>Laporan posisi keuangan</h3><table>${row('Kas', rp(h.laba))}${row('Total aset', rp(h.laba), 1)}${row('Laba ditahan', rp(h.laba))}${row('Total ekuitas', rp(h.laba), 1)}</table><p class="muted">Contoh ini belum memuat modal awal dan utang.</p>`,
+      kas: `<h3>Laporan arus kas</h3><table>${row('Kas masuk', rp(h.masuk))}${row('Kas keluar', `(${rp(h.keluar)})`)}${row('Kenaikan kas bersih', rp(h.laba), 1)}</table>` };
+    return `<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h1>Laporan Keuangan</h1><p class="muted">Periode ${bl(bulan)}, dihasilkan dari jurnal umum.</p></div><div class="noprint">${monthSel()} <button class="btn out" data-act="print">Unduh PDF</button></div></div><div id="msg"></div>
+    <p class="noprint">${[['laba', 'Laba Rugi'], ['posisi', 'Posisi Keuangan'], ['kas', 'Arus Kas']].map(([k, t]) => `<button class="btn ${tab === k ? '' : 'out'}" data-act="tab" data-t="${k}">${t}</button>`).join(' ')}</p>
+    <div class="card">${T[tab]}</div><div class="grid3"><div class="card"><p class="muted">Kas masuk</p><div class="val">${rp(h.masuk)}</div></div><div class="card"><p class="muted">Kas keluar</p><div class="val">${rp(h.keluar)}</div></div><div class="card"><p class="muted">Kenaikan kas bersih</p><div class="val">${rp(h.laba)}</div></div></div>
+    <div class="ok noprint"><div><b>Akhir bulan?</b><br>Terbitkan nilai ESG dan poin reward untuk ${bl(bulan)}.</div><button class="btn" data-act="esg">Hitung nilai ESG</button></div>`;
+  },
+
+  grafik: async () => {
+    const esg = await api('/esg'), last = esg.at(-1), prev = esg.at(-2);
+    if (!last) return '<h1>Grafik ESG Bulanan</h1><div class="card"><p class="muted">Grafik akan tampil setelah nilai ESG pertama terbit. Hitung nilai ESG dari menu Laporan.</p></div>';
+    const low = last.nilai < 45;
+    return `<h1>Grafik ESG Bulanan</h1><p class="muted">Perbandingan nilai ESG di akhir setiap bulan.</p>${low ? `<div class="alert"><b>Nilai ESG ${prev ? `turun ${prev.nilai - last.nilai} poin dari bulan lalu (${prev.nilai} menjadi ${last.nilai})` : 'di bawah standar'}.</b><br>Nilai Anda berada di bawah standar minimal Good (45). Lihat rekomendasi perbaikan di bawah.</div>` : ''}
+    <div class="two" style="grid-template-columns:2fr 1fr"><div class="card"><h3>Nilai ESG per bulan</h3>${chart(esg)}<small class="muted">Garis putus-putus: batas minimal Good (45)</small></div>
+    <div><div class="card"><h3>${bl(last.periode.slice(0, 7))}</h3><div class="val">${last.nilai}/100 <span class="tag ${last.kategori}">${last.kategori}</span></div>${prev ? `<p class="muted">Bulan lalu: ${prev.nilai} (${prev.kategori})</p>` : ''}${low ? '<p>Naik ke kategori Good dibutuhkan minimal 45.</p>' : ''}</div>
+    <div class="card"><h3>Kategori nilai ESG</h3><p><span class="tag Poor">Poor 0-24</span> <span class="tag Partial">Partial 25-44</span> <span class="tag">Good 45-64</span> <span class="tag">Excellent 65-84</span> <span class="tag">Outstanding 85-100</span></p></div></div></div>
+    ${low ? `<div class="card"><h3>Rekomendasi perbaikan</h3><p class="muted">Muncul karena nilai di bawah 45</p><div class="grid4">${REK.map(r => `<div class="card" style="background:#f5f5f5"><b>${r[0]}</b><p class="muted">${r[1]}</p></div>`).join('')}</div></div>` : ''}`;
+  },
+
+  poin: async () => {
+    const [pt, esg] = await Promise.all([api('/points'), api('/esg')]), pm = Object.fromEntries(pt.history.map(h => [h.periode, h.poin])), last = esg.at(-1);
+    return `<h1>Poin Reward ESG</h1><p class="muted">Poin diberikan setiap akhir bulan sesuai kategori nilai ESG. 1 poin = Rp1.000.</p><div id="msg"></div>
+    <div class="grid3"><div class="card"><p class="muted">Saldo poin</p><div class="val">${pt.saldo}</div>setara ${rp(pt.saldo * 1000)}</div><div class="card"><p class="muted">Poin bulan terakhir</p><div class="val">${last ? pm[last.periode] ?? 0 : 0}</div>${last ? `Nilai ${last.nilai}${last.nilai < 45 ? ', di bawah Good' : ''}` : 'Belum ada nilai'}</div><div class="card"><p class="muted">Jika Outstanding 12 bulan</p><div class="val">1200</div>setara Rp1.200.000</div></div>
+    <div class="two"><div class="card"><h3>Riwayat Poin</h3><table><tr><th>Bulan</th><th>Nilai</th><th>Kategori</th><th class="r">Poin</th></tr>${esg.map(e => `<tr><td>${bl(e.periode.slice(0, 7))}</td><td>${e.nilai}</td><td><span class="tag ${e.kategori}">${e.kategori}</span></td><td class="r">${pm[e.periode] ? '+' : ''}${pm[e.periode] ?? 0}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Belum ada riwayat.</td></tr>'}</table></div>
+    <div><form class="card" data-form="redeem"><h3>Tukar Poin</h3><p class="muted">Saldo berkurang otomatis setiap penukaran.</p><label>Jumlah poin</label><input type="number" name="poin" min="1" max="${pt.saldo}" value="${Math.min(100, pt.saldo) || ''}" required><br><br><button class="btn" name="tipe" value="voucher">Tukar voucher belanja</button> <button class="btn out" name="tipe" value="tunai">Cairkan uang (akhir tahun)</button></form>
+    <div class="card"><h3>Aturan Poin</h3><table><tr><td>Good 45-64</td><td class="r"><b>50 poin</b></td></tr><tr><td>Excellent 65-84</td><td class="r"><b>75 poin</b></td></tr><tr><td>Outstanding 85-100</td><td class="r"><b>100 poin</b></td></tr><tr><td>Partial 0-44</td><td class="r"><b>0 poin</b></td></tr></table></div></div></div>`;
+  },
+
+  edukasi: async () => {
+    const art = await api('/articles'), vids = [['Tutorial penggunaan web', 'Pengenalan fitur untuk pengguna baru'], ['Panduan pencatatan laporan keuangan', 'Mencatat pemasukan dan pengeluaran usaha'], ['Kewajiban perpajakan UMKM', 'Memahami pajak yang perlu dipenuhi']];
+    return `<h1>Pusat Edukasi dan Informasi UMKM</h1><p class="muted">Belajar menggunakan web, mencatat keuangan, memahami pajak, dan ikuti kabar terbaru.</p>
+    <p><button class="btn ${etab === 'edukasi' ? '' : 'out'}" data-act="etab" data-t="edukasi">Edukasi</button> <button class="btn ${etab === 'info' ? '' : 'out'}" data-act="etab" data-t="info">Informasi</button></p>
+    ${etab === 'edukasi' ? `<div class="ok card"><div><b>Selamat datang di ESG UMKM</b><br>Mulai dengan video tutorial penggunaan web.</div><button class="btn" data-act="video">Tonton tutorial</button></div><div class="grid3">${vids.map(v => `<div class="card"><div class="video" data-act="video" style="cursor:pointer">▶</div><h3>${v[0]}</h3><p class="muted">${v[1]}</p></div>`).join('')}</div>`
+      : `<div class="card"><h3>Informasi</h3><p class="muted">Berita dan peraturan yang diperbarui secara berkala</p>${art.map(a => `<div style="border-bottom:1px solid #ccc;padding:8px 0">${news([a])}${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">Baca</a>` : ''}</div>`).join('')}</div>`}`;
+  },
+
+  profil: async () => {
+    const p = await api('/profile'), f = (l, n, v) => `<label>${l}</label><input name="${n}" value="${esc(v)}" placeholder="${l}">`;
+    return `<h1>Profil</h1><p class="muted">Kelola data usaha dan akun Anda.</p><div id="msg"></div><div class="two" style="grid-template-columns:1fr 1.4fr"><div>
+      <div class="card" style="text-align:center"><div class="val" style="background:var(--l);border-radius:50%;width:96px;height:96px;display:grid;place-items:center;margin:0 auto">${esc((p.nama_usaha || 'U').slice(0, 2).toUpperCase())}</div><b>${esc(p.nama_usaha)}</b></div>
+      <form class="card" data-form="profil"><h3>Pencairan poin</h3><p class="muted">Data rekening untuk pencairan poin menjadi uang di akhir tahun.</p>${f('Nama bank', 'nama_bank', p.nama_bank)}${f('Atas nama', 'atas_nama', p.atas_nama)}<br><button class="btn out">Simpan data rekening</button></form></div>
+      <form class="card" data-form="profil"><h2>Data usaha</h2>${f('Nama usaha', 'nama_usaha', p.nama_usaha)}${f('Jenis usaha', 'jenis_usaha', p.jenis_usaha)}${f('Nomor telepon', 'telepon', p.telepon)}${f('Alamat usaha', 'alamat', p.alamat)}<br><button class="btn">Simpan perubahan</button></form></div>`;
+  },
+};
+
+// ---- aksi ----
+const note = (t, bad) => { const m = $('#msg'); if (m) m.innerHTML = `<div class="${bad ? 'alert' : 'ok'}" style="margin:8px 0">${esc(t)}</div>`; scrollTo(0, 0) };
+const ACT = {
+  go: a => { page = a.dataset.p; render() }, logout, tab: a => { tab = a.dataset.t; render() }, etab: a => { etab = a.dataset.t; render() },
+  print: () => print(), lupa: () => note('Fitur atur ulang kata sandi belum tersedia.', 1),
+  video: () => { const m = $('#modal'); m.hidden = false; m.innerHTML = `<div>${VIDEO_TUTORIAL ? `<iframe src="${esc(VIDEO_TUTORIAL)}" style="width:100%;height:340px;border:0" allowfullscreen></iframe>` : '<div class="video">▶</div><p class="muted">Video tutorial belum diisi. Isi VIDEO_TUTORIAL di js/app.js.</p>'}<br><button class="btn" data-act="tutup">Tutup</button></div>` },
+  tutup: () => { $('#modal').hidden = true },
+  del: async a => { await api('/transactions?id=' + a.dataset.id, 'DELETE'); render() },
+  esg: async () => { try { const v = await api('/esg/generate?bulan=' + bulan, 'POST'); page = 'grafik'; render() } catch (e) { note(e.message, 1) } },
+  csv: async () => { const rows = jurnal(await api('/transactions?bulan=' + bulan)), q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+    const csv = '\ufeffTanggal,Akun,Keterangan,Debit,Kredit\n' + rows.map(r => [r.d, r.a, r.k, r.db, r.kr].map(q).join(',')).join('\n');
+    Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: `jurnal-${bulan}.csv` }).click() },
+};
+document.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a && a.tagName !== 'SELECT') { e.preventDefault(); ACT[a.dataset.act]?.(a) } });
+document.addEventListener('change', e => { if (e.target.dataset.act === 'bulan') { bulan = e.target.value; render() } });
+document.addEventListener('submit', async e => {
+  const f = e.target.dataset.form; if (!f) return; e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target)), tipe = e.submitter?.value;
+  try {
+    if (f === 'login' || f === 'register') {
+      const r = await api('/' + f, 'POST', d), t = r.access_token || (f === 'register' && r.session?.access_token);
+      if (!t) return note('Akun dibuat. Periksa email Anda untuk konfirmasi, lalu masuk.');
+      tok = t; localStorage.setItem('tok', t); page = 'dashboard'; render();
+    } else if (f === 'trx') { await api('/transactions', 'POST', d); render() }
+    else if (f === 'redeem') { await api('/redeem', 'POST', { poin: d.poin, tipe }); await render(); note('Penukaran poin berhasil.') }
+    else if (f === 'profil') { await api('/profile', 'PUT', d); note('Perubahan tersimpan.') }
+  } catch (err) { note(err.message, 1) }
+});
+render();

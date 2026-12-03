@@ -1,0 +1,73 @@
+// Jalankan: node backend/app.js  (Node 18+, tanpa package.json / dependensi)
+const http = require('http'), fs = require('fs'), path = require('path');
+const SUPABASE_URL = 'https://ajxknczcfkohnrubsles.supabase.co';      // contoh: https://xxxx.supabase.co
+const SUPABASE_KEY = 'sb_publishable_24_YqhrN-F0QsBEhmDy-SA_GDQF1Y_3';  // publishable (anon) key
+const PORT = 3000, FE = path.join(__dirname, '..', 'frontend');
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+
+const sb = async (p, { method = 'GET', token, body, prefer } = {}) => {
+  const r = await fetch(SUPABASE_URL + p, { method, body: body && JSON.stringify(body), headers: {
+    apikey: SUPABASE_KEY, Authorization: 'Bearer ' + (token || SUPABASE_KEY),
+    'Content-Type': 'application/json', ...(prefer && { Prefer: prefer }) } });
+  const t = await r.text(); let data; try { data = t ? JSON.parse(t) : null } catch { data = { message: t } }
+  return { status: r.status, data };
+};
+const bad = m => ({ status: 400, data: { message: m } });
+const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+const okBulan = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '');
+const nx = m => { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}` };
+const sum = a => (a || []).reduce((x, y) => x + y.poin, 0);
+const poinData = async t => {
+  const [h, r] = await Promise.all([sb('/rest/v1/point_history?select=*&order=periode', { token: t }), sb('/rest/v1/redemptions?select=poin', { token: t })]);
+  return { history: h.data || [], saldo: sum(h.data) - sum(r.data) };
+};
+
+const PUBLIC = ['POST /api/register', 'POST /api/login', 'GET /api/articles'];
+const R = {
+  'POST /api/register': b => sb('/auth/v1/signup', { method: 'POST', body: { email: b.email, password: b.password, data: { nama_usaha: b.nama_usaha } } }),
+  'POST /api/login': b => sb('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: b.email, password: b.password } }),
+  'GET /api/profile': async (b, t) => { const r = await sb('/rest/v1/profiles?select=*', { token: t }); return { status: r.status, data: r.data?.[0] || {} } },
+  'PUT /api/profile': (b, t) => sb('/rest/v1/profiles?id=not.is.null', { method: 'PATCH', token: t, prefer: 'return=representation',
+    body: pick(b, ['nama_usaha', 'jenis_usaha', 'telepon', 'alamat', 'nama_bank', 'atas_nama']) }),
+  'GET /api/transactions': (b, t, q) => okBulan(q.bulan) ? sb(`/rest/v1/transactions?select=*&tanggal=gte.${q.bulan}-01&tanggal=lt.${nx(q.bulan)}-01&order=tanggal,id`, { token: t }) : bad('Bulan tidak valid'),
+  'POST /api/transactions': (b, t) => {
+    const x = pick(b, ['tanggal', 'jenis', 'kategori', 'keterangan', 'jumlah']);
+    if (!x.tanggal || !x.kategori || !(Number(x.jumlah) > 0)) return bad('Lengkapi tanggal, kategori, dan jumlah');
+    return sb('/rest/v1/transactions', { method: 'POST', token: t, body: x, prefer: 'return=representation' });
+  },
+  'DELETE /api/transactions': (b, t, q) => /^\d+$/.test(q.id) ? sb('/rest/v1/transactions?id=eq.' + q.id, { method: 'DELETE', token: t }) : bad('ID tidak valid'),
+  'POST /api/esg/generate': (b, t, q) => okBulan(q.bulan) ? sb('/rest/v1/rpc/hitung_esg', { method: 'POST', token: t, body: { p_periode: q.bulan + '-01' } }) : bad('Bulan tidak valid'),
+  'GET /api/esg': (b, t) => sb('/rest/v1/esg_scores?select=periode,nilai,kategori&order=periode', { token: t }),
+  'GET /api/points': async (b, t) => ({ status: 200, data: await poinData(t) }),
+  'POST /api/redeem': async (b, t) => {
+    const poin = parseInt(b.poin);
+    if (!(poin > 0)) return bad('Jumlah poin tidak valid');
+    if (!['voucher', 'tunai'].includes(b.tipe)) return bad('Jenis penukaran tidak valid');
+    if (b.tipe === 'tunai') {
+      if (new Date().getMonth() !== 11) return bad('Pencairan uang hanya tersedia di akhir tahun (Desember)');
+      const p = await sb('/rest/v1/profiles?select=nama_bank,atas_nama', { token: t });
+      if (!p.data?.[0]?.nama_bank || !p.data[0].atas_nama) return bad('Lengkapi data rekening di menu Profil');
+    }
+    if (poin > (await poinData(t)).saldo) return bad('Saldo poin tidak cukup');
+    return sb('/rest/v1/redemptions', { method: 'POST', token: t, body: { poin, tipe: b.tipe }, prefer: 'return=representation' });
+  },
+  'GET /api/articles': () => sb('/rest/v1/articles?select=*&order=tanggal.desc&limit=10'),
+};
+
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost'), key = req.method + ' ' + u.pathname;
+  const json = (s, d) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)) };
+  if (u.pathname.startsWith('/api/')) {
+    const h = R[key]; if (!h) return json(404, { message: 'Not found' });
+    const t = (req.headers.authorization || '').replace('Bearer ', '');
+    const token = t && t !== 'null' ? t : null;
+    if (!token && !PUBLIC.includes(key)) return json(401, { message: 'Silakan masuk terlebih dahulu' });
+    let raw = ''; for await (const c of req) raw += c;
+    let b = {}; try { b = raw ? JSON.parse(raw) : {} } catch { }
+    try { const r = await h(b, token, Object.fromEntries(u.searchParams)); return json(r.status, r.data) }
+    catch (e) { return json(500, { message: e.message }) }
+  }
+  const f = path.join(FE, path.normalize(u.pathname === '/' ? '/index.html' : u.pathname));
+  if (!f.startsWith(FE) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('Not found') }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(res);
+}).listen(PORT, () => console.log('UMKMAJU berjalan di http://localhost:' + PORT));
