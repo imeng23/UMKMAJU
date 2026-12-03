@@ -116,7 +116,7 @@ const V = {
   },
 
    edukasi: async () => {
-    const art = await api('/articles'), vids = [['Tutorial penggunaan web', 'Pengenalan fitur untuk pengguna baru'], ['Panduan pencatatan laporan keuangan', 'Mencatat pemasukan dan pengeluaran usaha', 'https://www.youtube.com/embed/MuthkNHjt_A'], ['Kewajiban perpajakan UMKM', 'Memahami pajak yang perlu dipenuhi', 'https://www.youtube.com/embed/IYDND_TWXsg']]'
+        const art = await api('/articles'), vids = [['Tutorial penggunaan web', 'Pengenalan fitur untuk pengguna baru'], ['Panduan pencatatan laporan keuangan', 'Mencatat pemasukan dan pengeluaran usaha', 'https://www.youtube.com/embed/MuthkNHjt_A'], ['Kewajiban perpajakan UMKM', 'Memahami pajak yang perlu dipenuhi', 'https://www.youtube.com/embed/IYDND_TWXsg']];
     return `<h1>Pusat Edukasi dan Informasi UMKM</h1><p class="muted">Belajar menggunakan web, mencatat keuangan, memahami pajak, dan ikuti kabar terbaru.</p>
     <p><button class="btn ${etab === 'edukasi' ? '' : 'out'}" data-act="etab" data-t="edukasi">Edukasi</button> <button class="btn ${etab === 'info' ? '' : 'out'}" data-act="etab" data-t="info">Informasi</button></p>
     ${etab === 'edukasi' ? `<div class="ok card"><div><b>Selamat datang di ESG UMKM</b><br>Mulai dengan video tutorial penggunaan web.</div><button class="btn" data-act="video">Tonton tutorial</button></div><div class="grid3">${vids.map(v => `<div class="card"><div class="video" data-act="video" data-url="${v[2] || ''}" style="cursor:pointer">▶</div><h3>${v[0]}</h3><p class="muted">${v[1]}</p></div>`).join('')}</div>`
