@@ -71,3 +71,11 @@ end $$;
 insert into articles(jenis,judul,ringkasan,tanggal) values
  ('Perkembangan UMKM','[JUDUL BERITA]','[RINGKASAN SINGKAT]',current_date),
  ('Peraturan Perpajakan','[JUDUL BERITA]','[RINGKASAN SINGKAT]',current_date);
+
+-- Izin akses API (wajib di proyek Supabase baru)
+grant usage on schema public to anon, authenticated;
+grant select on articles to anon, authenticated;
+grant select, insert, update, delete on profiles, transactions, redemptions to authenticated;
+grant select on esg_scores, point_history to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on function hitung_esg(date) to authenticated;

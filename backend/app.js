@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const SUPABASE_URL = 'https://ajxknczcfkohnrubsles.supabase.co';      // contoh: https://xxxx.supabase.co
 const SUPABASE_KEY = 'sb_publishable_24_YqhrN-F0QsBEhmDy-SA_GDQF1Y_3';  // publishable (anon) key
-const PORT = 3000, FE = path.join(__dirname, '..', 'frontend');
+const PORT = process.env.PORT || 3000, FE = path.join(__dirname, '..', 'frontend');
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 
 const sb = async (p, { method = 'GET', token, body, prefer } = {}) => {
@@ -54,7 +54,7 @@ const R = {
   'GET /api/articles': () => sb('/rest/v1/articles?select=*&order=tanggal.desc&limit=10'),
 };
 
-http.createServer(async (req, res) => {
+const handler = async (req, res) => {
   const u = new URL(req.url, 'http://localhost'), key = req.method + ' ' + u.pathname;
   const json = (s, d) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(d)) };
   if (u.pathname.startsWith('/api/')) {
@@ -62,12 +62,17 @@ http.createServer(async (req, res) => {
     const t = (req.headers.authorization || '').replace('Bearer ', '');
     const token = t && t !== 'null' ? t : null;
     if (!token && !PUBLIC.includes(key)) return json(401, { message: 'Silakan masuk terlebih dahulu' });
-    let raw = ''; for await (const c of req) raw += c;
-    let b = {}; try { b = raw ? JSON.parse(raw) : {} } catch { }
+    let b = {};
+    try {
+      if (req.body !== undefined) b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {}); // Vercel sudah membaca body
+      else { let raw = ''; for await (const c of req) raw += c; b = raw ? JSON.parse(raw) : {} }
+    } catch { }
     try { const r = await h(b, token, Object.fromEntries(u.searchParams)); return json(r.status, r.data) }
     catch (e) { return json(500, { message: e.message }) }
   }
   const f = path.join(FE, path.normalize(u.pathname === '/' ? '/index.html' : u.pathname));
   if (!f.startsWith(FE) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('Not found') }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(res);
-}).listen(PORT, () => console.log('UMKMAJU berjalan di http://localhost:' + PORT));
+};
+module.exports = handler; // dipakai Vercel lewat api/[...path].js
+if (require.main === module) http.createServer(handler).listen(PORT, () => console.log('UMKMAJU berjalan di http://localhost:' + PORT));
