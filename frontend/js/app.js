@@ -140,7 +140,7 @@ const ACT = {
   video: a => { const m = $('#modal'), url = a.dataset.url || VIDEO_TUTORIAL; m.hidden = false; m.innerHTML = `<div>${url ? `<iframe src="${esc(url)}" title="Video edukasi" style="width:100%;aspect-ratio:16/9;border:0" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>` : '<div class="video">▶</div><p class="muted">Video belum tersedia.</p>'}<br><button class="btn" data-act="tutup">Tutup</button></div>` },
   tutup: () => { const m = $('#modal'); m.hidden = true; m.innerHTML = '' },
   del: async a => { await api('/transactions?id=' + a.dataset.id, 'DELETE'); render() },
-  esg: async () => { try { await api('/esg/generate?bulan=' + bulan, 'POST'); page = 'grafik'; render() } catch (e) { note(e.message, 1) } },
+  esg: async () => { try { await api('/esg-generate?bulan=' + bulan, 'POST'); page = 'grafik'; render() } catch (e) { note(e.message, 1) } },
   csv: async () => { const rows = jurnal(await api('/transactions?bulan=' + bulan)), q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
     const csv = '\ufeffTanggal,Akun,Keterangan,Debit,Kredit\n' + rows.map(r => [r.d, r.a, r.k, r.db, r.kr].map(q).join(',')).join('\n');
     Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: `jurnal-${bulan}.csv` }).click() },

@@ -36,7 +36,7 @@ const R = {
     return sb('/rest/v1/transactions', { method: 'POST', token: t, body: x, prefer: 'return=representation' });
   },
   'DELETE /api/transactions': (b, t, q) => /^\d+$/.test(q.id) ? sb('/rest/v1/transactions?id=eq.' + q.id, { method: 'DELETE', token: t }) : bad('ID tidak valid'),
-  'POST /api/esg/generate': (b, t, q) => okBulan(q.bulan) ? sb('/rest/v1/rpc/hitung_esg', { method: 'POST', token: t, body: { p_periode: q.bulan + '-01' } }) : bad('Bulan tidak valid'),
+  'POST /api/esg-generate': (b, t, q) => okBulan(q.bulan) ? sb('/rest/v1/rpc/hitung_esg', { method: 'POST', token: t, body: { p_periode: q.bulan + '-01' } }) : bad('Bulan tidak valid'),
   'GET /api/esg': (b, t) => sb('/rest/v1/esg_scores?select=periode,nilai,kategori&order=periode', { token: t }),
   'GET /api/points': async (b, t) => ({ status: 200, data: await poinData(t) }),
   'POST /api/redeem': async (b, t) => {
