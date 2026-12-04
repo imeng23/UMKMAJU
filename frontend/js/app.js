@@ -19,7 +19,7 @@ const resizeImg = file => new Promise((ok, no) => {
     URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .85)) };
   img.onerror = () => no(new Error('File gambar tidak dapat dibaca')); img.src = u;
 });
-const SYARAT_VOUCHER = ['Simpan atau tunjukkan kode voucher ini.', 'Voucher dapat dilihat lagi di menu Poin Reward → Voucher Saya.']; // ubah sesuai ketentuan voucher Anda
+const SYARAT_VOUCHER = ['Voucher ini hanya contoh simulasi dan tidak dapat digunakan di toko.', 'Voucher dapat dilihat lagi di menu Poin Reward → Voucher Saya.']; // ubah sesuai ketentuan voucher Anda
 const tgl = d => d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
 let tok = localStorage.getItem('tok'), page = tok ? 'dashboard' : 'landing', bulan = new Date().toISOString().slice(0, 7), tab = 'laba', etab = 'edukasi';
 const api = async (p, m = 'GET', b) => {
