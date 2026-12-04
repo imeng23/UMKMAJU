@@ -9,6 +9,18 @@ const VIDEO_TUTORIAL = ''; // isi URL video embed (mis. YouTube embed) bila suda
 const KAT = n => n >= 85 ? 'Outstanding' : n >= 65 ? 'Excellent' : n >= 45 ? 'Good' : n >= 25 ? 'Partial' : 'Poor';
 const bl = ym => BLN[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 
+let VC = [];
+const BANKS = ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI (Bank Syariah Indonesia)', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'OCBC', 'Maybank', 'Panin', 'BTPN / Jenius', 'SeaBank', 'Bank Jago', 'Neo Commerce (BNC)', 'Allo Bank', 'Bank DKI', 'BJB', 'Bank Jateng', 'Bank Jatim', 'Bank Mega'];
+const resizeImg = file => new Promise((ok, no) => {
+  if (!file.type.startsWith('image/') || file.size > 10e6) return no(new Error('Pilih file gambar (maksimal 10 MB)'));
+  const img = new Image(), u = URL.createObjectURL(file);
+  img.onload = () => { const s = 256, c = document.createElement('canvas'), m = Math.min(img.width, img.height); c.width = c.height = s;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, s, s); x.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, s, s);
+    URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .85)) };
+  img.onerror = () => no(new Error('File gambar tidak dapat dibaca')); img.src = u;
+});
+const SYARAT_VOUCHER = ['Simpan atau tunjukkan kode voucher ini.', 'Voucher dapat dilihat lagi di menu Poin Reward → Voucher Saya.']; // ubah sesuai ketentuan voucher Anda
+const tgl = d => d ? new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
 let tok = localStorage.getItem('tok'), page = tok ? 'dashboard' : 'landing', bulan = new Date().toISOString().slice(0, 7), tab = 'laba', etab = 'edukasi';
 const api = async (p, m = 'GET', b) => {
   const r = await fetch('/api' + p, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: b ? JSON.stringify(b) : undefined });
@@ -107,46 +119,64 @@ const V = {
   },
 
   poin: async () => {
-    const [pt, esg] = await Promise.all([api('/points'), api('/esg')]), pm = Object.fromEntries(pt.history.map(h => [h.periode, h.poin])), last = esg.at(-1);
+    const [pt, esg, vc] = await Promise.all([api('/points'), api('/esg'), api('/vouchers')]), pm = Object.fromEntries(pt.history.map(h => [h.periode, h.poin])), last = esg.at(-1), _ = (VC = vc);
     return `<h1>Poin Reward ESG</h1><p class="muted">Poin diberikan setiap akhir bulan sesuai kategori nilai ESG. 1 poin = Rp1.000.</p><div id="msg"></div>
     <div class="grid3"><div class="card"><p class="muted">Saldo poin</p><div class="val">${pt.saldo}</div>setara ${rp(pt.saldo * 1000)}</div><div class="card"><p class="muted">Poin bulan terakhir</p><div class="val">${last ? pm[last.periode] ?? 0 : 0}</div>${last ? `Nilai ${last.nilai}${last.nilai < 45 ? ', di bawah Good' : ''}` : 'Belum ada nilai'}</div><div class="card"><p class="muted">Jika Outstanding 12 bulan</p><div class="val">1200</div>setara Rp1.200.000</div></div>
     <div class="two"><div class="card"><h3>Riwayat Poin</h3><table><tr><th>Bulan</th><th>Nilai</th><th>Kategori</th><th class="r">Poin</th></tr>${esg.map(e => `<tr><td>${bl(e.periode.slice(0, 7))}</td><td>${e.nilai}</td><td><span class="tag ${e.kategori}">${e.kategori}</span></td><td class="r">${pm[e.periode] ? '+' : ''}${pm[e.periode] ?? 0}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Belum ada riwayat.</td></tr>'}</table></div>
     <div><form class="card" data-form="redeem"><h3>Tukar Poin</h3><p class="muted">Saldo berkurang otomatis setiap penukaran.</p><label>Jumlah poin</label><input type="number" name="poin" min="1" max="${pt.saldo}" value="${Math.min(100, pt.saldo) || ''}" required><br><br><button class="btn" name="tipe" value="voucher">Tukar voucher belanja</button> <button class="btn out" name="tipe" value="tunai">Cairkan uang (akhir tahun)</button></form>
-    <div class="card"><h3>Aturan Poin</h3><table><tr><td>Good 45-64</td><td class="r"><b>50 poin</b></td></tr><tr><td>Excellent 65-84</td><td class="r"><b>75 poin</b></td></tr><tr><td>Outstanding 85-100</td><td class="r"><b>100 poin</b></td></tr><tr><td>Partial 25-44</td><td class="r"><b>0 poin</b></td></tr><tr><td>Poor 0-24</td><td class="r"><b>0 poin</b></td></tr></table></div></div></div>`;
+    <div class="card"><h3>Aturan Poin</h3><table><tr><td>Good 45-64</td><td class="r"><b>50 poin</b></td></tr><tr><td>Excellent 65-84</td><td class="r"><b>75 poin</b></td></tr><tr><td>Outstanding 85-100</td><td class="r"><b>100 poin</b></td></tr><tr><td>Partial 0-44</td><td class="r"><b>0 poin</b></td></tr></table></div></div></div>
+    <div class="card"><h3>Voucher Saya</h3><table><tr><th>Voucher</th><th>Kode</th><th>Berlaku sampai</th><th class="r">Nilai</th><th></th></tr>${vc.map((v, i) => `<tr><td>${esc(v.merchant || 'Superindo')}</td><td><b>${esc(v.kode)}</b></td><td>${tgl(v.berlaku_sampai)}</td><td class="r">${rp(v.poin * 1000)}</td><td><button class="btn out sm" data-act="lihatv" data-i="${i}">Lihat</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada voucher. Tukar poin untuk mendapatkan voucher belanja.</td></tr>'}</table></div>`;
   },
 
-   edukasi: async () => {
-        const art = await api('/articles'), vids = [['Tutorial penggunaan web', 'Pengenalan fitur untuk pengguna baru'], ['Panduan pencatatan laporan keuangan', 'Mencatat pemasukan dan pengeluaran usaha', 'https://www.youtube.com/embed/MuthkNHjt_A'], ['Kewajiban perpajakan UMKM', 'Memahami pajak yang perlu dipenuhi', 'https://www.youtube.com/embed/IYDND_TWXsg']];
+  edukasi: async () => {
+    const art = await api('/articles'), vids = [['Tutorial penggunaan web', 'Pengenalan fitur untuk pengguna baru'], ['Panduan pencatatan laporan keuangan', 'Mencatat pemasukan dan pengeluaran usaha'], ['Kewajiban perpajakan UMKM', 'Memahami pajak yang perlu dipenuhi']];
     return `<h1>Pusat Edukasi dan Informasi UMKM</h1><p class="muted">Belajar menggunakan web, mencatat keuangan, memahami pajak, dan ikuti kabar terbaru.</p>
     <p><button class="btn ${etab === 'edukasi' ? '' : 'out'}" data-act="etab" data-t="edukasi">Edukasi</button> <button class="btn ${etab === 'info' ? '' : 'out'}" data-act="etab" data-t="info">Informasi</button></p>
-    ${etab === 'edukasi' ? `<div class="ok card"><div><b>Selamat datang di ESG UMKM</b><br>Mulai dengan video tutorial penggunaan web.</div><button class="btn" data-act="video">Tonton tutorial</button></div><div class="grid3">${vids.map(v => `<div class="card"><div class="video" data-act="video" data-url="${v[2] || ''}" style="cursor:pointer">▶</div><h3>${v[0]}</h3><p class="muted">${v[1]}</p></div>`).join('')}</div>`
+    ${etab === 'edukasi' ? `<div class="ok card"><div><b>Selamat datang di ESG UMKM</b><br>Mulai dengan video tutorial penggunaan web.</div><button class="btn" data-act="video">Tonton tutorial</button></div><div class="grid3">${vids.map(v => `<div class="card"><div class="video" data-act="video" style="cursor:pointer">▶</div><h3>${v[0]}</h3><p class="muted">${v[1]}</p></div>`).join('')}</div>`
       : `<div class="card"><h3>Informasi</h3><p class="muted">Berita dan peraturan yang diperbarui secara berkala</p>${art.map(a => `<div style="border-bottom:1px solid #ccc;padding:8px 0">${news([a])}${a.url ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">Baca</a>` : ''}</div>`).join('')}</div>`}`;
   },
 
   profil: async () => {
-    const p = await api('/profile'), f = (l, n, v) => `<label>${l}</label><input name="${n}" value="${esc(v)}" placeholder="${l}">`;
+    const p = await api('/profile'), f = (l, n, v, x = '') => `<label>${l}</label><input name="${n}" value="${esc(v)}" placeholder="${l}" ${x}>`;
+    const lain = p.nama_bank && !BANKS.includes(p.nama_bank);
     return `<h1>Profil</h1><p class="muted">Kelola data usaha dan akun Anda.</p><div id="msg"></div><div class="two" style="grid-template-columns:1fr 1.4fr"><div>
-      <div class="card" style="text-align:center"><div class="val" style="background:var(--l);border-radius:50%;width:96px;height:96px;display:grid;place-items:center;margin:0 auto">${esc((p.nama_usaha || 'U').slice(0, 2).toUpperCase())}</div><b>${esc(p.nama_usaha)}</b></div>
-      <form class="card" data-form="profil"><h3>Pencairan poin</h3><p class="muted">Data rekening untuk pencairan poin menjadi uang di akhir tahun.</p>${f('Nama bank', 'nama_bank', p.nama_bank)}${f('Atas nama', 'atas_nama', p.atas_nama)}<br><button class="btn out">Simpan data rekening</button></form></div>
+      <div class="card" style="text-align:center">${p.logo ? `<img class="avatar" src="${esc(p.logo)}" alt="Logo usaha">` : `<div class="avatar">${esc((p.nama_usaha || 'U').slice(0, 2).toUpperCase())}</div>`}<b>${esc(p.nama_usaha)}</b><br><br>
+        <button class="btn out" data-act="foto">Ubah foto</button> ${p.logo ? '<button class="btn out sm" data-act="hapusfoto">Hapus</button>' : ''}<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" hidden><p class="muted"><small>Format JPG, PNG, atau WebP. Gambar dipangkas persegi dan dikecilkan otomatis.</small></p></div>
+      <form class="card" data-form="profil"><h3>Pencairan poin</h3><p class="muted">Data rekening untuk pencairan poin menjadi uang di akhir tahun.</p>
+        <label>Nama bank</label><select name="nama_bank" required><option value="">Pilih bank</option>${BANKS.map(x => `<option ${x === p.nama_bank ? 'selected' : ''}>${x}</option>`).join('')}<option value="__lain" ${lain ? 'selected' : ''}>Bank lain…</option></select>
+        <div id="bankLain" ${lain ? '' : 'hidden'}><label>Nama bank lain</label><input name="bank_lain" value="${lain ? esc(p.nama_bank) : ''}" placeholder="Tulis nama bank"></div>
+        ${f('Nomor rekening', 'no_rekening', p.no_rekening, 'required inputmode="numeric" pattern="[0-9]{5,20}" title="Hanya angka, 5-20 digit"')}${f('Atas nama', 'atas_nama', p.atas_nama, 'required')}<br><button class="btn out">Simpan data rekening</button></form></div>
       <form class="card" data-form="profil"><h2>Data usaha</h2>${f('Nama usaha', 'nama_usaha', p.nama_usaha)}${f('Jenis usaha', 'jenis_usaha', p.jenis_usaha)}${f('Nomor telepon', 'telepon', p.telepon)}${f('Alamat usaha', 'alamat', p.alamat)}<br><button class="btn">Simpan perubahan</button></form></div>`;
   },
 };
 
 // ---- aksi ----
 const note = (t, bad) => { const m = $('#msg'); if (m) m.innerHTML = `<div class="${bad ? 'alert' : 'ok'}" style="margin:8px 0">${esc(t)}</div>`; scrollTo(0, 0) };
+const showVoucher = v => { const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<div role="dialog" aria-label="Voucher belanja"><div class="vch"><small>VOUCHER BELANJA</small><h2>${esc(v.merchant || 'Superindo')}</h2><div class="val">${rp(v.poin * 1000)}</div><p class="muted">Ditukar dengan ${v.poin} poin</p><div class="kode">${esc(v.kode)}</div><p class="muted">Berlaku sampai ${tgl(v.berlaku_sampai)}</p></div><ul class="muted">${SYARAT_VOUCHER.map(s => `<li>${esc(s)}</li>`).join('')}</ul><button class="btn" data-act="salin" data-k="${esc(v.kode)}">Salin kode</button> <button class="btn out" data-act="tutup">Tutup</button></div>`;
+};
 const ACT = {
+  foto: () => $('#logoFile').click(),
+  hapusfoto: async () => { try { await api('/profile', 'PUT', { logo: null }); render() } catch (e) { note(e.message, 1) } },
+  lihatv: a => showVoucher(VC[+a.dataset.i]),
+  salin: async a => { try { await navigator.clipboard.writeText(a.dataset.k); a.textContent = 'Kode tersalin ✓' } catch { a.textContent = a.dataset.k } },
   go: a => { page = a.dataset.p; render() }, logout, tab: a => { tab = a.dataset.t; render() }, etab: a => { etab = a.dataset.t; render() },
   print: () => print(), lupa: () => note('Fitur atur ulang kata sandi belum tersedia.', 1),
-  video: a => { const m = $('#modal'), url = a.dataset.url || VIDEO_TUTORIAL; m.hidden = false; m.innerHTML = `<div>${url ? `<iframe src="${esc(url)}" title="Video edukasi" style="width:100%;aspect-ratio:16/9;border:0" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>` : '<div class="video">▶</div><p class="muted">Video belum tersedia.</p>'}<br><button class="btn" data-act="tutup">Tutup</button></div>` },
-  tutup: () => { const m = $('#modal'); m.hidden = true; m.innerHTML = '' },
+  video: () => { const m = $('#modal'); m.hidden = false; m.innerHTML = `<div>${VIDEO_TUTORIAL ? `<iframe src="${esc(VIDEO_TUTORIAL)}" style="width:100%;height:340px;border:0" allowfullscreen></iframe>` : '<div class="video">▶</div><p class="muted">Video tutorial belum diisi. Isi VIDEO_TUTORIAL di js/app.js.</p>'}<br><button class="btn" data-act="tutup">Tutup</button></div>` },
+  tutup: () => { $('#modal').hidden = true },
   del: async a => { await api('/transactions?id=' + a.dataset.id, 'DELETE'); render() },
-  esg: async () => { try { await api('/esg-generate?bulan=' + bulan, 'POST'); page = 'grafik'; render() } catch (e) { note(e.message, 1) } },
+  esg: async () => { try { const v = await api('/esg-generate?bulan=' + bulan, 'POST'); page = 'grafik'; render() } catch (e) { note(e.message, 1) } },
   csv: async () => { const rows = jurnal(await api('/transactions?bulan=' + bulan)), q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
     const csv = '\ufeffTanggal,Akun,Keterangan,Debit,Kredit\n' + rows.map(r => [r.d, r.a, r.k, r.db, r.kr].map(q).join(',')).join('\n');
     Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: `jurnal-${bulan}.csv` }).click() },
 };
 document.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a && a.tagName !== 'SELECT') { e.preventDefault(); ACT[a.dataset.act]?.(a) } });
-document.addEventListener('change', e => { if (e.target.dataset.act === 'bulan') { bulan = e.target.value; render() } });
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.act === 'bulan') { bulan = t.value; render() }
+  else if (t.name === 'nama_bank') $('#bankLain').hidden = t.value !== '__lain';
+  else if (t.id === 'logoFile' && t.files[0]) { try { await api('/profile', 'PUT', { logo: await resizeImg(t.files[0]) }); render() } catch (err) { note(err.message, 1) } }
+});
 document.addEventListener('submit', async e => {
   const f = e.target.dataset.form; if (!f) return; e.preventDefault();
   const d = Object.fromEntries(new FormData(e.target)), tipe = e.submitter?.value;
@@ -156,8 +186,13 @@ document.addEventListener('submit', async e => {
       if (!t) return note('Akun dibuat. Periksa email Anda untuk konfirmasi, lalu masuk.');
       tok = t; localStorage.setItem('tok', t); page = 'dashboard'; render();
     } else if (f === 'trx') { await api('/transactions', 'POST', d); render() }
-    else if (f === 'redeem') { await api('/redeem', 'POST', { poin: d.poin, tipe }); await render(); note('Penukaran poin berhasil.') }
-    else if (f === 'profil') { await api('/profile', 'PUT', d); note('Perubahan tersimpan.') }
+    else if (f === 'redeem') { const r = await api('/redeem', 'POST', { poin: d.poin, tipe }); await render(); if (tipe === 'voucher' && r?.[0]) showVoucher(r[0]); else note('Permintaan pencairan uang berhasil dicatat.') }
+    else if (f === 'profil') {
+      if (d.nama_bank === '__lain') d.nama_bank = (d.bank_lain || '').trim();
+      delete d.bank_lain;
+      if ('nama_bank' in d && !d.nama_bank) return note('Isi nama bank terlebih dahulu.', 1);
+      await api('/profile', 'PUT', d); note('Perubahan tersimpan.');
+    }
   } catch (err) { note(err.message, 1) }
 });
 render();

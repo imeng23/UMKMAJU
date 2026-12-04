@@ -1,5 +1,5 @@
 // Jalankan: node backend/app.js  (Node 18+, tanpa package.json / dependensi)
-const http = require('http'), fs = require('fs'), path = require('path');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const SUPABASE_URL = 'https://ajxknczcfkohnrubsles.supabase.co';      // contoh: https://xxxx.supabase.co
 const SUPABASE_KEY = 'sb_publishable_24_YqhrN-F0QsBEhmDy-SA_GDQF1Y_3';  // publishable (anon) key
 const PORT = process.env.PORT || 3000, FE = path.join(__dirname, '..', 'frontend');
@@ -12,6 +12,7 @@ const sb = async (p, { method = 'GET', token, body, prefer } = {}) => {
   const t = await r.text(); let data; try { data = t ? JSON.parse(t) : null } catch { data = { message: t } }
   return { status: r.status, data };
 };
+const kodeVoucher = () => 'SI-' + crypto.randomBytes(4).toString('hex').toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
 const bad = m => ({ status: 400, data: { message: m } });
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 const okBulan = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '');
@@ -27,8 +28,12 @@ const R = {
   'POST /api/register': b => sb('/auth/v1/signup', { method: 'POST', body: { email: b.email, password: b.password, data: { nama_usaha: b.nama_usaha } } }),
   'POST /api/login': b => sb('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: b.email, password: b.password } }),
   'GET /api/profile': async (b, t) => { const r = await sb('/rest/v1/profiles?select=*', { token: t }); return { status: r.status, data: r.data?.[0] || {} } },
-  'PUT /api/profile': (b, t) => sb('/rest/v1/profiles?id=not.is.null', { method: 'PATCH', token: t, prefer: 'return=representation',
-    body: pick(b, ['nama_usaha', 'jenis_usaha', 'telepon', 'alamat', 'nama_bank', 'atas_nama']) }),
+  'PUT /api/profile': (b, t) => {
+    const x = pick(b, ['nama_usaha', 'jenis_usaha', 'telepon', 'alamat', 'nama_bank', 'atas_nama', 'no_rekening', 'logo']);
+    if (x.no_rekening && !/^\d{5,20}$/.test(x.no_rekening)) return bad('Nomor rekening harus berupa angka (5-20 digit)');
+    if (x.logo && (!/^data:image\/(jpeg|png|webp);base64,/.test(x.logo) || x.logo.length > 300000)) return bad('Format atau ukuran logo tidak valid');
+    return sb('/rest/v1/profiles?id=not.is.null', { method: 'PATCH', token: t, prefer: 'return=representation', body: x });
+  },
   'GET /api/transactions': (b, t, q) => okBulan(q.bulan) ? sb(`/rest/v1/transactions?select=*&tanggal=gte.${q.bulan}-01&tanggal=lt.${nx(q.bulan)}-01&order=tanggal,id`, { token: t }) : bad('Bulan tidak valid'),
   'POST /api/transactions': (b, t) => {
     const x = pick(b, ['tanggal', 'jenis', 'kategori', 'keterangan', 'jumlah']);
@@ -45,12 +50,15 @@ const R = {
     if (!['voucher', 'tunai'].includes(b.tipe)) return bad('Jenis penukaran tidak valid');
     if (b.tipe === 'tunai') {
       if (new Date().getMonth() !== 11) return bad('Pencairan uang hanya tersedia di akhir tahun (Desember)');
-      const p = await sb('/rest/v1/profiles?select=nama_bank,atas_nama', { token: t });
-      if (!p.data?.[0]?.nama_bank || !p.data[0].atas_nama) return bad('Lengkapi data rekening di menu Profil');
+      const p = await sb('/rest/v1/profiles?select=nama_bank,atas_nama,no_rekening', { token: t });
+      if (!p.data?.[0]?.nama_bank || !p.data[0].atas_nama || !p.data[0].no_rekening) return bad('Lengkapi data rekening di menu Profil');
     }
     if (poin > (await poinData(t)).saldo) return bad('Saldo poin tidak cukup');
-    return sb('/rest/v1/redemptions', { method: 'POST', token: t, body: { poin, tipe: b.tipe }, prefer: 'return=representation' });
+    const body = { poin, tipe: b.tipe };
+    if (b.tipe === 'voucher') Object.assign(body, { merchant: 'Superindo', kode: kodeVoucher(), berlaku_sampai: new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10) });
+    return sb('/rest/v1/redemptions', { method: 'POST', token: t, body, prefer: 'return=representation' });
   },
+  'GET /api/vouchers': (b, t) => sb('/rest/v1/redemptions?select=*&tipe=eq.voucher&order=created_at.desc', { token: t }),
   'GET /api/articles': () => sb('/rest/v1/articles?select=*&order=tanggal.desc&limit=10'),
 };
 
