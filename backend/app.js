@@ -13,6 +13,9 @@ const sb = async (p, { method = 'GET', token, body, prefer } = {}) => {
   return { status: r.status, data };
 };
 const kodeVoucher = () => 'SI-' + crypto.randomBytes(4).toString('hex').toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+const uidOf = t => { try { const s = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString()).sub; return /^[0-9a-f-]{36}$/.test(s) ? s : null } catch { return null } };
+const rpc = (n, body, t) => sb('/rest/v1/rpc/' + n, { method: 'POST', token: t, body });
+const done = r => r.status < 300 ? { status: 200, data: { ok: true } } : r;
 const bad = m => ({ status: 400, data: { message: m } });
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
 const okBulan = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(m || '');
@@ -41,7 +44,29 @@ const R = {
     return sb('/rest/v1/transactions', { method: 'POST', token: t, body: x, prefer: 'return=representation' });
   },
   'DELETE /api/transactions': (b, t, q) => /^\d+$/.test(q.id) ? sb('/rest/v1/transactions?id=eq.' + q.id, { method: 'DELETE', token: t }) : bad('ID tidak valid'),
-  'POST /api/esg-generate': (b, t, q) => okBulan(q.bulan) ? sb('/rest/v1/rpc/hitung_esg', { method: 'POST', token: t, body: { p_periode: q.bulan + '-01' } }) : bad('Bulan tidak valid'),
+  'GET /api/me': async (b, t) => ({ status: 200, data: { admin: (await rpc('is_admin', {}, t)).data === true } }),
+  'GET /api/indikator': () => sb('/rest/v1/indikator?select=*&order=urut'),
+  'GET /api/penilaian': (b, t, q) => {
+    if (!okBulan(q.bulan)) return bad('Bulan tidak valid');
+    const u = /^[0-9a-f-]{36}$/.test(q.user || '') ? q.user : uidOf(t);
+    return sb(`/rest/v1/penilaian?select=id,kode,swa,keterangan,bukti_nama,nilai,catatan_admin&periode=eq.${q.bulan}-01&user_id=eq.${u}&order=kode`, { token: t });
+  },
+  'GET /api/bukti': async (b, t, q) => {
+    if (!/^\d+$/.test(q.id || '')) return bad('ID tidak valid');
+    const r = await sb('/rest/v1/penilaian?select=bukti_nama,bukti_data&id=eq.' + q.id, { token: t });
+    return { status: r.status, data: r.data?.[0] || {} };
+  },
+  'POST /api/penilaian': async (b, t) => {
+    if (!okBulan(b.bulan)) return bad('Bulan tidak valid');
+    if (b.bukti_data && (b.bukti_data.length > 1500000 || !/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,/.test(b.bukti_data))) return bad('Bukti harus berupa foto atau PDF (maksimal sekitar 1 MB)');
+    return done(await rpc('kirim_penilaian', { p_periode: b.bulan + '-01', p_kode: b.kode, p_swa: b.swa || 'Sudah', p_ket: String(b.keterangan || '').slice(0, 500), p_nama: String(b.bukti_nama || '').slice(0, 120) || null, p_data: b.bukti_data || null }, t));
+  },
+  'GET /api/admin-pengguna': (b, t, q) => okBulan(q.bulan) ? rpc('admin_pengguna', { p_periode: q.bulan + '-01' }, t) : bad('Bulan tidak valid'),
+  'POST /api/admin-nilai': async (b, t) => {
+    const n = b.nilai === '' || b.nilai == null ? null : Number(b.nilai);
+    if (!/^\d+$/.test(String(b.id)) || (n !== null && !(Number.isInteger(n) && n >= 0 && n <= 5))) return bad('Nilai harus 0 sampai 5');
+    return done(await rpc('beri_nilai', { p_id: Number(b.id), p_nilai: n, p_catatan: String(b.catatan || '').slice(0, 500) || null }, t));
+  },
   'GET /api/esg': (b, t) => sb('/rest/v1/esg_scores?select=periode,nilai,kategori&order=periode', { token: t }),
   'GET /api/points': async (b, t) => ({ status: 200, data: await poinData(t) }),
   'POST /api/redeem': async (b, t) => {
